@@ -13,6 +13,7 @@ export default function Signup() {
     });
     const [passwordValid, setPasswordValid] = useState(false); // bool or object
     const [errorMsg, setErrorMsg] = useState("");
+    const [isLoading, setIsLoading] = useState(false);
     let navigate = useNavigate();
 
     const handleChange = (e, field) => {
@@ -24,17 +25,19 @@ export default function Signup() {
 
             setPasswordValid(passObj);
         }
+    };
 
-        if (
-            field === "confirmPassword" &&
-            e.target.value !== formData.password
-        ) {
+    const handleConfirmPassword = (e) => {
+        if (e.target.value !== formData.password) {
             setErrorMsg("The password is different form password confirmation");
+        } else {
+            setErrorMsg("");
         }
     };
 
     const handleSubmit = async (e) => {
         e.preventDefault();
+        setIsLoading(true);
         try {
             const res = await api.post("/auth/register", {
                 ...formData,
@@ -45,6 +48,7 @@ export default function Signup() {
             }
         } catch ({ response }) {
             setErrorMsg(response.data.message);
+            setIsLoading(false);
         }
     };
 
@@ -105,10 +109,12 @@ export default function Signup() {
                     type="password"
                     placeholder="Confirm your password"
                     onChange={(e) => handleChange(e, "confirmPassword")}
+                    onBlur={handleConfirmPassword}
                 />
                 <button
                     type="submit"
-                    className="bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded"
+                    className="bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded disabled:bg-black"
+                    disabled={isLoading}
                 >
                     Sign Up
                 </button>

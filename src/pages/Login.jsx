@@ -11,6 +11,7 @@ export default function Login() {
     });
     const auth = useAuth();
     const [errorMsg, setErrorMsg] = useState("");
+    const [isLoading, setLoading] = useState(false);
     let navigate = useNavigate();
 
     const handleChange = (e, field) => {
@@ -19,6 +20,7 @@ export default function Login() {
 
     const handleSubmit = async (e) => {
         e.preventDefault();
+        setLoading(true);
         try {
             const res = await api.post("/auth/login", {
                 ...formData,
@@ -26,11 +28,11 @@ export default function Login() {
 
             auth.setToken(res.data.accessToken);
             auth.setUser(res.data.user);
-            console.log(res.data.accessToken, res.data.user);
 
             navigate("/");
         } catch ({ response }) {
             setErrorMsg(response.data.message);
+            setLoading(false);
         }
     };
     return (
@@ -61,6 +63,7 @@ export default function Login() {
                 <button
                     type="submit"
                     className="bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded"
+                    disabled={isLoading || auth.isLoading}
                 >
                     Sign Up
                 </button>

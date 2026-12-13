@@ -1,33 +1,64 @@
 /* eslint-disable react-refresh/only-export-components */
-import React, { useContext, useEffect, useLayoutEffect, useState } from "react";
+import React, { useContext, useLayoutEffect, useState } from "react";
 import api from "../utils/api";
+
+const PUBLIC_AUTH_ROUTES = [
+    "/auth/login",
+    "/auth/signup",
+    "/auth/register",
+    "/auth/refresh",
+];
 
 export const AuthContext = React.createContext();
 
 export function useAuth() {
     return useContext(AuthContext);
 }
-
+let initialRefreshPromise = null;
 export function AuthProvider({ children }) {
     const [user, setUser] = useState();
     const [token, setToken] = useState();
+    const [isLoading, setIsLoading] = useState(true);
 
-    useEffect(() => {
-        const fetchMe = async () => {
+    useLayoutEffect(() => {
+        let isMounted = true;
+
+        const initAuth = async () => {
             try {
-                const res = await api.post("/auth/refersh");
-                setToken(res.data.token);
-                setUser(res.data.user);
+                // Reuse the in-flight request if Strict Mode double-invokes this effect
+                if (!initialRefreshPromise) {
+                    initialRefreshPromise = api
+                        .post("/auth/refresh")
+                        .finally(() => {
+                            initialRefreshPromise = null;
+                        });
+                }
+
+                const { data } = await initialRefreshPromise;
+
+                if (isMounted) {
+                    setToken(data.accessToken);
+                    if (data.user) setUser(data.user);
+                }
             } catch {
-                setToken(null);
-                setUser(null);
+                if (isMounted) {
+                    setToken(null);
+                    setUser(null);
+                }
+            } finally {
+                if (isMounted) {
+                    setIsLoading(false);
+                }
             }
         };
 
-        fetchMe();
+        initAuth();
+
+        return () => {
+            isMounted = false;
+        };
     }, []);
 
-    // 2. TRIGGER ON 401 RESPONSES (handles mid-session token expiry)
     useLayoutEffect(() => {
         // Attach current accessToken to every outgoing request
         const requestInterceptor = api.interceptors.request.use((config) => {
@@ -44,12 +75,20 @@ export function AuthProvider({ children }) {
             async (error) => {
                 const originalRequest = error.config;
 
-                // Only intercept 401s, avoid infinite loops on /refresh, and retry once
+                const isPublicAuthRoute = PUBLIC_AUTH_ROUTES.some((route) =>
+                    originalRequest?.url?.includes(route),
+                );
+
+                console.log(isPublicAuthRoute, originalRequest?.url);
+                console.log("tesst");
+
+                // Only attempt token refresh on protected routes
                 if (
                     error.response?.status === 401 &&
                     !originalRequest._retry &&
-                    !originalRequest.url.includes("/auth/refresh")
+                    !isPublicAuthRoute
                 ) {
+                    console.log("entered");
                     originalRequest._retry = true;
 
                     try {
@@ -94,6 +133,7 @@ export function AuthProvider({ children }) {
                 isLoggedin: Boolean(user),
                 token,
                 setToken,
+                isLoading,
             }}
         >
             {children}
