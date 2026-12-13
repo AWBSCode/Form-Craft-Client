@@ -1,8 +1,8 @@
 import { useState } from "react";
 import Input from "../components/Input";
 import validatePassword from "../utils/validatePassword";
-import axios from "axios";
 import { NavLink, useNavigate } from "react-router";
+import api from "../utils/api";
 
 export default function Signup() {
     const [formData, setFormData] = useState({
@@ -33,27 +33,15 @@ export default function Signup() {
         }
     };
 
-    const handlePassword = (e) => {
-        const password = e.target.value;
-        const passwordValid = validatePassword(password);
-        setPasswordValid(passwordValid);
-    };
-
     const handleSubmit = async (e) => {
         e.preventDefault();
         try {
-            const res = await axios.post(
-                "http://localhost:3000/api/v1/auth/register",
-                {
-                    ...formData,
-                },
-                {
-                    withCredentials: true,
-                },
-            );
+            const res = await api.post("/auth/register", {
+                ...formData,
+            });
 
             if (res.data.status == "success") {
-                navigate("/");
+                navigate("/login");
             }
         } catch ({ response }) {
             setErrorMsg(response.data.message);
@@ -66,9 +54,11 @@ export default function Signup() {
             <p className="text-lg text-gray-400">
                 Create an account to start building your forms!
             </p>
-            <p className="p-2 w- rounded text-white bg-red-500 max-w-[500px]">
-                {errorMsg}
-            </p>
+            {errorMsg && (
+                <p className="p-2 w- rounded text-white bg-red-500 max-w-[500px]">
+                    {errorMsg}
+                </p>
+            )}
             <form
                 onSubmit={handleSubmit}
                 className="flex flex-col gap-4 w-full max-w-sm"
@@ -90,7 +80,6 @@ export default function Signup() {
                     type="password"
                     placeholder="Enter your password"
                     onChange={(e) => handleChange(e, "password")}
-                    onFocusOut={handlePassword}
                 />
                 {/* monitor password validity */}
                 {passwordValid && (

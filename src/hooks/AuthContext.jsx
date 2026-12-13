@@ -1,79 +1,102 @@
-import {
-    createContext,
-    useContext,
-    useState,
-    // useEffect,
-    useCallback,
-} from "react";
-import axios from "axios";
-import { API_URL } from "../utils/constants";
+/* eslint-disable react-refresh/only-export-components */
+import React, { useContext, useEffect, useLayoutEffect, useState } from "react";
+import api from "../utils/api";
 
-const AuthContext = createContext(null);
+export const AuthContext = React.createContext();
+
+export function useAuth() {
+    return useContext(AuthContext);
+}
 
 export function AuthProvider({ children }) {
-    const [user, setUser] = useState(null);
-    const [loading, setLoading] = useState(true);
+    const [user, setUser] = useState();
+    const [token, setToken] = useState();
 
-    // Reusable session check (runs on mount, and can be called manually if needed)
-    const checkAuth = useCallback(async () => {
-        try {
-            const res = await axios.get(`${API_URL}/me`);
-            setUser(res.data.user ?? res.data); // Adjust based on your API response shape
-        } catch {
-            setUser(null);
-        } finally {
-            setLoading(false);
-        }
+    useEffect(() => {
+        const fetchMe = async () => {
+            try {
+                const res = await api.post("/auth/refersh");
+                setToken(res.data.token);
+                setUser(res.data.user);
+            } catch {
+                setToken(null);
+                setUser(null);
+            }
+        };
+
+        fetchMe();
     }, []);
 
-    // useEffect(() => {
-    //     checkAuth();
-    // }, [checkAuth]);
-
-    const login = async (credentials) => {
-        // Backend sets the HttpOnly JWT cookie and returns the user payload
-        const res = await axios.post(`${API_URL}/login`, credentials);
-        const userData = res.data.user ?? res.data;
-        setUser(userData);
-        return userData;
-    };
-
-    const signup = async (formData) => {
-        // Backend creates user, sets the HttpOnly JWT cookie, and returns the user payload
-        const res = await axios.post(`${API_URL}/register`, formData, {
-            withCredentials: true,
+    // 2. TRIGGER ON 401 RESPONSES (handles mid-session token expiry)
+    useLayoutEffect(() => {
+        // Attach current accessToken to every outgoing request
+        const requestInterceptor = api.interceptors.request.use((config) => {
+            if (token && !config.headers.Authorization) {
+                config.headers.Authorization = `Bearer ${token}`;
+            }
+            return config;
         });
-        const userData = res.data.user ?? res.data;
-        setUser(userData);
-        return userData;
-    };
 
-    const logout = async () => {
-        await api.post("/logout"); // Backend clears the HttpOnly cookie
-        setUser(null);
-    };
+        let refreshPromise = null;
+
+        const responseInterceptor = api.interceptors.response.use(
+            (response) => response,
+            async (error) => {
+                const originalRequest = error.config;
+
+                // Only intercept 401s, avoid infinite loops on /refresh, and retry once
+                if (
+                    error.response?.status === 401 &&
+                    !originalRequest._retry &&
+                    !originalRequest.url.includes("/auth/refresh")
+                ) {
+                    originalRequest._retry = true;
+
+                    try {
+                        // Deduplicate concurrent refresh calls
+                        if (!refreshPromise) {
+                            refreshPromise = api
+                                .post("/auth/refresh")
+                                .finally(() => {
+                                    refreshPromise = null;
+                                });
+                        }
+
+                        const { data } = await refreshPromise;
+                        setToken(data.token);
+
+                        // Retry the original failed request with the new token
+                        originalRequest.headers.Authorization = `Bearer ${data.token}`;
+                        return api(originalRequest);
+                    } catch (refreshError) {
+                        // Refresh token expired or revoked -> log user out
+                        setToken(null);
+                        setUser(null);
+                        return Promise.reject(refreshError);
+                    }
+                }
+
+                return Promise.reject(error);
+            },
+        );
+
+        return () => {
+            api.interceptors.request.eject(requestInterceptor);
+            api.interceptors.response.eject(responseInterceptor);
+        };
+    }, [token]);
 
     return (
         <AuthContext.Provider
             value={{
                 user,
-                isAuthenticated: Boolean(user),
-                loading,
-                login,
-                signup,
-                logout,
-                checkAuth,
+                setUser,
+                isLoggedin: Boolean(user),
+                token,
+                setToken,
             }}
         >
             {children}
         </AuthContext.Provider>
     );
 }
-
-export const useAuth = () => {
-    const context = useContext(AuthContext);
-    if (!context) {
-        throw new Error("useAuth must be used within an AuthProvider");
-    }
-    return context;
-};
